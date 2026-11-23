@@ -1,5 +1,5 @@
 // Календарь для редактирования, список событий и удобная форма создания
-import { h, field, call, toast, fail, openDlg, closeDlg, confirmDlg, skeletons } from './ui.js';
+import { h, field, call, toast, fail, openDlg, openEventEditor, closeDlg, confirmDlg, skeletons } from './ui.js';
 import { CATEGORIES, DEFAULT_COLOR } from './config.js';
 import { addDays, calendarToday, groupByDay, isCalendarMonth, isRealDate, MAX_REPEATS, monthKey, monthStart, repeatDates, toKey } from './dates.js';
 import { capitalize, colorOf, compareEvents, eventColor, groupLabel, groupOf, toEvent, whenText, setCategories } from './utils.js';
@@ -29,29 +29,41 @@ export function eventForm(ev = {}, onSaved) {
   const category = ev.category ?? cats[0]?.[0] ?? '';
   cats.push(['', 'Без категории', DEFAULT_COLOR]);
 
-  const title = h('input', { class: 'input big', maxlength: 200, autocomplete: 'off', value: ev.title ?? '' });
-  const date = h('input', { class: 'input', type: 'date', value: ev.key ?? '' });
-  const endDate = h('input', { class: 'input', type: 'date', value: multiDay ? ev.endKey : '' });
-  const time = h('input', { class: 'input', type: 'time', value: ev.time ?? '' });
-  const endTime = h('input', { class: 'input', type: 'time', value: ev.endTime ?? '' });
-  const desc = h('textarea', { class: 'input', rows: 5, maxlength: 5000, placeholder: 'Подробности, ссылки, что взять с собой…' }, ev.description ?? '');
+  const title = h('input', { class: 'input big', name: 'title', maxlength: 200, autocomplete: 'off', value: ev.title ?? '' });
+  const date = h('input', { class: 'input', type: 'date', name: 'date', value: ev.key ?? '' });
+  const endDate = h('input', { class: 'input', type: 'date', name: 'endDate', value: multiDay ? ev.endKey : '' });
+  const time = h('input', { class: 'input', type: 'time', name: 'time', value: ev.time ?? '' });
+  const endTime = h('input', { class: 'input', type: 'time', name: 'endTime', value: ev.endTime ?? '' });
+  const desc = h('textarea', { class: 'input', name: 'description', rows: 3, maxlength: 5000, placeholder: 'Подробности, ссылки, что взять с собой…' }, ev.description ?? '');
   const counter = h('small', { class: 'muted counter' });
-  const allDay = h('input', { type: 'checkbox', checked: !ev.time });
-  const multi = h('input', { type: 'checkbox', checked: multiDay });
-  const every = h('select', { class: 'input' }, ...[['', 'Не повторять'], ['week', 'Каждую неделю'], ['2weeks', 'Раз в две недели'], ['month', 'Раз в месяц']].map(([v, l]) => h('option', { value: v }, l)));
-  const until = h('input', { class: 'input', type: 'date' });
+  const allDay = h('input', { type: 'checkbox', name: 'allDay', checked: !ev.time });
+  const multi = h('input', { type: 'checkbox', name: 'multiDay', checked: multiDay });
+  const every = h('select', { class: 'input', name: 'repeat' },
+    [['', 'Не повторять'], ['week', 'Каждую неделю'], ['2weeks', 'Раз в две недели'], ['month', 'Раз в месяц']]
+      .map(([value, label]) => h('option', { value }, label)));
+  const until = h('input', { class: 'input', type: 'date', name: 'until' });
   const repeatInfo = h('small', { class: 'muted' });
   const err = h('p', { class: 'form-error', role: 'alert' });
 
-  const chips = h('div', { class: 'chips', role: 'radiogroup', 'aria-label': 'Категория' },
-    cats.map(([id, label, color]) => h('label', { class: 'chip', vars: { '--c': color } },
-      h('input', { type: 'radio', name: 'category', value: id, checked: category === id }), h('span', {}, label))));
+  const categoryPicker = h('select', { class: 'input event-category', name: 'category' },
+    cats.map(([id, label, color]) => h('option', { value: id, selected: category === id, 'data-color': color }, label)));
+  const categoryDot = h('span', { class: 'event-category-dot', 'aria-hidden': 'true' });
+  const categoryControl = h('span', { class: 'event-category-control' }, categoryDot, categoryPicker);
+  const syncCategory = () => categoryDot.style.setProperty('--c', categoryPicker.selectedOptions[0]?.dataset.color ?? DEFAULT_COLOR);
+  categoryPicker.addEventListener('change', syncCategory);
+  syncCategory();
 
-  const timeRow = h('div', { class: 'two' }, field('Начало', time), field('Конец', endTime));
+  const timeRow = h('div', { class: 'event-time-grid' }, field('Время начала', time), field('Время окончания', endTime));
   const endRow = field('Дата окончания', endDate);
   const untilField = field('Повторять до', until);
-  const quick = h('div', { class: 'quick' }, ...[['Сегодня', 0], ['Завтра', 1], ['Через неделю', 7]].map(([label, n]) =>
-    h('button', { type: 'button', class: 'chip sm', onclick: () => { date.value = addDays(toKey(calendarToday()), n); sync(); } }, label)));
+  const shortcuts = [['Сегодня', 0], ['Завтра', 1], ['Через неделю', 7]].map(([label, offset]) => ({
+    offset,
+    button: h('button', { type: 'button', class: 'chip sm', onclick: () => {
+      date.value = addDays(toKey(calendarToday()), offset);
+      updateSchedule();
+    } }, label),
+  }));
+  const quick = h('div', { class: 'quick', role: 'group', 'aria-label': 'Быстрый выбор даты' }, shortcuts.map(item => item.button));
 
   const sync = () => {
     timeRow.hidden = allDay.checked;
@@ -61,11 +73,19 @@ export function eventForm(ev = {}, onSaved) {
     until.min = hasDate ? date.value : '';
     counter.textContent = `${desc.value.length}/5000`;
     untilField.hidden = !every.value;
-    if (every.value && !until.value && hasDate) until.value = addDays(date.value, 90);
     const n = every.value ? repeatDates(date.value, every.value, until.value).length : 0;
+    repeatInfo.hidden = !n;
     repeatInfo.textContent = !n ? '' : n > MAX_REPEATS ? `Слишком много повторов (максимум ${MAX_REPEATS})` : `Будет создано событий: ${n}`;
+    const today = toKey(calendarToday());
+    for (const { offset, button } of shortcuts) button.setAttribute('aria-pressed', String(date.value === addDays(today, offset)));
   };
-  for (const [node, evt] of [[allDay, 'change'], [multi, 'change'], [every, 'change'], [date, 'input'], [until, 'input'], [desc, 'input']]) node.addEventListener(evt, sync);
+  function updateSchedule() {
+    if (every.value && !until.value && isRealDate(date.value)) until.value = addDays(date.value, 90);
+    sync();
+  }
+  every.addEventListener('change', updateSchedule);
+  date.addEventListener('input', updateSchedule);
+  for (const [node, event] of [[allDay, 'change'], [multi, 'change'], [until, 'input'], [desc, 'input']]) node.addEventListener(event, sync);
 
   const submit = h('button', { class: 'btn primary', type: 'submit' }, editing ? 'Сохранить' : 'Создать');
   const submitLabel = submit.textContent;
@@ -79,7 +99,7 @@ export function eventForm(ev = {}, onSaved) {
     const body = {
       title: title.value.trim(), date: date.value, endDate: multi.checked ? endDate.value : '',
       time: allDay.checked ? '' : time.value, endTime: allDay.checked ? '' : endTime.value,
-      description: desc.value.trim(), category: chips.querySelector('input:checked').value,
+      description: desc.value.trim(), category: categoryPicker.value,
     };
     if (!body.title) { err.textContent = 'Введите название'; return title.focus(); }
     if (!isRealDate(body.date)) { err.textContent = 'Выберите дату'; return date.focus(); }
@@ -122,18 +142,20 @@ export function eventForm(ev = {}, onSaved) {
     }
   }
 
-  const form = h('form', { class: 'form', novalidate: true, onsubmit: e => { e.preventDefault(); save(); } },
-    field('Название', title),
-    chips,
-    h('div', { class: 'two' }, field('Дата', date), h('div', { class: 'field' }, h('span', {}, 'Быстрый выбор'), quick)),
-    toggle('Несколько дней', multi), endRow,
-    toggle('Весь день', allDay), timeRow,
-    editing ? null : h('div', { class: 'two' }, field('Повторение', every), untilField),
-    repeatInfo,
-    scopeBox,
-    field('Описание', desc), counter,
-    err,
-    h('div', { class: 'dlg-actions' }, h('button', { class: 'btn', type: 'button', onclick: closeDlg }, 'Отмена'), submit));
+  const form = h('form', { class: 'form event-form', novalidate: true, onsubmit: e => { e.preventDefault(); save(); } },
+    h('div', { class: 'event-editor-body' },
+      h('div', { class: 'event-basics' }, field('Название', title), field('Категория', categoryControl)),
+      h('section', { class: 'event-schedule', 'aria-labelledby': 'event-schedule-title' },
+        h('h3', { id: 'event-schedule-title' }, 'Дата и время'),
+        h('div', { class: 'event-date-grid' }, field('Дата начала', date), endRow),
+        quick,
+        h('div', { class: 'event-switches' }, toggle('Весь день', allDay), toggle('Несколько дней', multi)),
+        timeRow,
+        editing ? null : h('div', { class: 'event-repeat' }, field('Повторение', every), untilField, repeatInfo)),
+      scopeBox,
+      h('div', { class: 'event-description' }, field('Описание', desc), counter)),
+    h('div', { class: 'event-editor-footer' }, err,
+      h('div', { class: 'dlg-actions' }, h('button', { class: 'btn', type: 'button', onclick: closeDlg }, 'Отмена'), submit)));
   form.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -142,7 +164,7 @@ export function eventForm(ev = {}, onSaved) {
   });
 
   sync();
-  openDlg(editing ? 'Изменить событие' : 'Новое событие', form);
+  openEventEditor(editing ? 'Изменить событие' : 'Новое событие', form);
   if (!editing && !title.value && matchMedia('(pointer: fine)').matches) title.focus();
 }
 

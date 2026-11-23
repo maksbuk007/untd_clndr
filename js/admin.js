@@ -9,6 +9,9 @@ import { viewUsers, viewCats, viewLogs, viewImport } from './admin-manage.js';
 const $ = id => document.getElementById(id);
 const ROLES = { pending: 'Ожидает', moderator: 'Модератор', admin: 'Администратор' };
 const views = { calendar: viewCalendar, list: viewList, users: viewUsers, cats: viewCats, logs: viewLogs, import: viewImport };
+const tabs = $('tabs');
+const extraTabs = $('tabs-extra');
+const moreTab = $('tabs-more');
 let tab;
 let clientId = '';
 let loading;
@@ -16,15 +19,31 @@ let googleScript;
 let loginObserver;
 
 function screen(name) {
+  if (name !== 'main') closeExtraTabs();
   for (const s of ['boot', 'login', 'pending', 'main']) $('screen-' + s).hidden = s !== name;
   $('who').hidden = $('logout').hidden = !ME.user;
 }
 
 function show(next) {
-  if (next === tab) return;
+  if (next === tab || !Object.hasOwn(views, next)) return;
+  const activeTab = tabs.querySelector(`[data-tab="${next}"]`);
+  const isExtra = extraTabs.contains(activeTab);
+  if (isExtra && ME.user?.role !== 'admin') return;
   tab = next;
-  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
+  tabs.querySelectorAll('[data-tab]').forEach(button => button.setAttribute('aria-pressed', String(button === activeTab)));
+  moreTab.toggleAttribute('data-active', isExtra);
+  const activeLabel = isExtra ? activeTab.textContent : '';
+  moreTab.firstElementChild.textContent = activeLabel || 'Ещё';
+  if (isExtra) moreTab.setAttribute('aria-label', `${activeLabel}, другие разделы`);
+  else moreTab.removeAttribute('aria-label');
   $('pane').replaceChildren(views[tab]());
+}
+
+function closeExtraTabs({ returnFocus = false } = {}) {
+  if (moreTab.getAttribute('aria-expanded') !== 'true') return false;
+  moreTab.setAttribute('aria-expanded', 'false');
+  if (returnFocus) moreTab.focus({ preventScroll: true });
+  return true;
 }
 
 /* ---------- Вход через Google ---------- */
@@ -118,7 +137,7 @@ function setUser(user) {
   $('avatar').replaceChildren(avatar(ME.user));
   if (ME.user.role !== 'admin' && ME.user.role !== 'moderator') return screen('pending');
 
-  document.querySelectorAll('.admin-only').forEach(b => { b.hidden = ME.user.role !== 'admin'; });
+  extraTabs.hidden = ME.user.role !== 'admin';
   screen('main');
   show('calendar');
 }
@@ -134,9 +153,27 @@ $('logout').addEventListener('click', async () => {
   finally { button.disabled = false; }
 });
 $('recheck').addEventListener('click', boot);
-$('tabs').addEventListener('click', e => {
-  const b = e.target.closest('[data-tab]');
-  if (b && !b.hidden) show(b.dataset.tab);
+tabs.addEventListener('click', e => {
+  if (e.target.closest('#tabs-more') && !extraTabs.hidden) {
+    if (!closeExtraTabs()) moreTab.setAttribute('aria-expanded', 'true');
+    return;
+  }
+  const button = e.target.closest('[data-tab]');
+  if (!button || button.closest('[hidden]')) return;
+  closeExtraTabs({ returnFocus: extraTabs.contains(button) });
+  show(button.dataset.tab);
+});
+document.addEventListener('pointerdown', e => {
+  if (!tabs.contains(e.target)) closeExtraTabs();
+});
+tabs.addEventListener('focusout', e => {
+  if (e.relatedTarget && !tabs.contains(e.relatedTarget)) closeExtraTabs();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && closeExtraTabs({ returnFocus: true })) e.preventDefault();
+});
+window.addEventListener('resize', () => {
+  if (!moreTab.getClientRects().length) closeExtraTabs();
 });
 
 initTheme($('theme'));

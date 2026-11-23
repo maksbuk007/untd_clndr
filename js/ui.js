@@ -74,14 +74,48 @@ export function fail(e) {
 
 /* ---- Окно ---- */
 export const closeDlg = () => $('dlg').close();
-export function openDlg(title, ...body) {
+let releaseEditorViewport;
+
+function trackEditorViewport(dlg) {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  function update() {
+    dlg.style.setProperty('--event-viewport-height', `${viewport.height}px`);
+    dlg.style.setProperty('--event-viewport-top', `${viewport.offsetTop}px`);
+    dlg.style.setProperty('--event-viewport-bottom', `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`);
+  }
+  function onClose() {
+    if (!dlg.open) releaseEditorViewport?.();
+  }
+  releaseEditorViewport = () => {
+    viewport.removeEventListener('resize', update);
+    viewport.removeEventListener('scroll', update);
+    dlg.removeEventListener('close', onClose);
+    for (const side of ['height', 'top', 'bottom']) dlg.style.removeProperty(`--event-viewport-${side}`);
+    releaseEditorViewport = undefined;
+  };
+  viewport.addEventListener('resize', update);
+  viewport.addEventListener('scroll', update);
+  dlg.addEventListener('close', onClose);
+  update();
+}
+
+function presentDlg(title, body, eventEditor = false) {
   const dlg = $('dlg');
+  releaseEditorViewport?.();
+  dlg.classList.toggle('event-editor', eventEditor);
   const x = h('button', { class: 'close', type: 'button', 'aria-label': 'Закрыть', onclick: closeDlg });
-  x.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>'; // статичная иконка
-  dlg.replaceChildren(x, h('h2', { id: 'dlg-title' }, title), ...body);
+  x.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>'; // статичная иконка
+  const heading = h('h2', { id: 'dlg-title' }, title);
+  const header = eventEditor ? [h('header', { class: 'event-editor-header' }, heading, x)] : [x, heading];
+  dlg.replaceChildren(...header, ...body);
   dlg.setAttribute('aria-labelledby', 'dlg-title');
+  if (eventEditor) trackEditorViewport(dlg);
   showDialog(dlg);
 }
+
+export function openDlg(title, ...body) { presentDlg(title, body); }
+export function openEventEditor(title, form) { presentDlg(title, [form], true); }
 
 export const confirmDlg = (text, okLabel = 'Удалить', extra = null) => new Promise(resolve => {
   const done = v => { resolve(v); closeDlg(); };

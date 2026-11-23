@@ -56,12 +56,17 @@
 
     <section id="screen-main" hidden>
       <nav id="tabs" class="tabs" aria-label="Разделы панели управления">
-        <button class="tab" data-tab="calendar" aria-controls="pane" aria-pressed="true">Календарь</button>
-        <button class="tab" data-tab="list" aria-controls="pane" aria-pressed="false">Список</button>
-        <button class="tab admin-only" data-tab="users" aria-controls="pane" aria-pressed="false">Пользователи</button>
-        <button class="tab admin-only" data-tab="cats" aria-controls="pane" aria-pressed="false">Категории</button>
-        <button class="tab admin-only" data-tab="logs" aria-controls="pane" aria-pressed="false">Журнал</button>
-        <button class="tab admin-only" data-tab="import" aria-controls="pane" aria-pressed="false">Импорт</button>
+        <button class="tab" type="button" data-tab="calendar" aria-controls="pane" aria-pressed="true">Календарь</button>
+        <button class="tab" type="button" data-tab="list" aria-controls="pane" aria-pressed="false">Список</button>
+        <div id="tabs-extra" class="tabs-extra" hidden>
+          <button id="tabs-more" class="tab tab-more" type="button" aria-controls="tabs-extra-pages" aria-expanded="false"><span>Ещё</span></button>
+          <div id="tabs-extra-pages" class="tabs-extra-pages">
+            <button class="tab" type="button" data-tab="users" aria-controls="pane" aria-pressed="false">Пользователи</button>
+            <button class="tab" type="button" data-tab="cats" aria-controls="pane" aria-pressed="false">Категории</button>
+            <button class="tab" type="button" data-tab="logs" aria-controls="pane" aria-pressed="false">Журнал</button>
+            <button class="tab" type="button" data-tab="import" aria-controls="pane" aria-pressed="false">Импорт</button>
+          </div>
+        </div>
       </nav>
       <div id="pane"></div>
     </section>
